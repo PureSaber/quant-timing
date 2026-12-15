@@ -19,9 +19,17 @@
 
 ## 运行
 
+复现 Windows 环境可按 [ENVIRONMENT.md](ENVIRONMENT.md) 安装 Python 3.12 锁定依赖，激活后跳过下面的开发安装。起步配置直接读取仓内 `tests/fixtures/sleeves.csv`，每次运行请选择新的输出目录。
+
+在 Quant Studio 中将 `quant-timing` 指向该环境的 Python，选择 `configs/combined.yaml` 绝对路径或配置 `QUANT_TIMING_CONFIG`。
+
+1. 看历史表现，选择“指数与风格择时研究”（`timing-research`），预检后运行。没有新仓位时先查 `decision.json`。
+2. 看收益来自哪里，在同一结果的归因面板核对资产、现金、期货和成本，逐日数据在 `attribution/daily.csv`。
+3. 看改变仓位或风格的影响，另选“择时仓位与风格反事实”（`timing-counterfactual`）。该研究只比较固定候选，不发布仓位。
+
 ```powershell
 python -m pip install -e ".[dev]"
-python -m quant_timing.synthetic
+python -m quant_timing preflight --config configs/combined.yaml
 python -m quant_timing run --config configs/combined.yaml --out outputs/demo
 python -m pytest -q
 python -m ruff check src tests
