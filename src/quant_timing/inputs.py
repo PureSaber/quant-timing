@@ -73,8 +73,14 @@ def load_market(
     }
     for source, target, reader in (
         ("regime.history", "regime_history", load_scale_history),
-        ("regime.snapshot", "regime_snapshot", read_position_scale),
-        ("macro.context", "macro", read_macro_context),
+        (
+            "regime.snapshot",
+            "regime_snapshot",
+            lambda p: read_position_scale(
+                p, decision=prices.index[-1], max_age_days=resolved["regime"]["max_age_days"]
+            ),
+        ),
+        ("macro.context", "macro", lambda p: read_macro_context(p, decision=prices.index[-1])),
         ("macro.history", "macro_history", load_macro_history),
         ("signals.path", "signal_panel", load_signal_panel),
         ("activity.path", "amounts", load_signal_panel),

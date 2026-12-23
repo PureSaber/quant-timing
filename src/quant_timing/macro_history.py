@@ -14,15 +14,24 @@ def apply_macro_history(
     if history is None or history.empty:
         return scale
     frame = history.copy()
-    frame["available_at"] = pd.to_datetime(frame["available_at"])
+    frame["available_at"] = pd.to_datetime(frame["available_at"], utc=True)
+    frame["date"] = pd.to_datetime(frame["date"], utc=True)
+    if (
+        frame[["date", "available_at"]].isna().any().any()
+        or (frame["date"] > frame["available_at"]).any()
+        or frame.duplicated(["series", "date", "available_at"]).any()
+    ):
+        raise ValueError("missing or ambiguous macro vintage")
     frame["value"] = pd.to_numeric(frame["value"], errors="raise")
     rules = list(macro_cfg.get("rules") or [])
     required = [str(rule["series"]) for rule in rules]
     adjusted: list[float] = []
     previous: float | None = None
     for stamp, value in scale.items():
-        visible = frame.loc[frame["available_at"] <= pd.Timestamp(stamp)]
-        latest = visible.sort_values("available_at").groupby("series", as_index=False).tail(1)
+        visible = frame.loc[frame["available_at"] <= pd.to_datetime(stamp, utc=True)]
+        latest = (
+            visible.sort_values(["date", "available_at"]).groupby("series", as_index=False).tail(1)
+        )
         values = {str(row.series): float(row.value) for row in latest.itertuples(index=False)}
         unavailable = {series: "not_released" for series in required if series not in values}
         context = {

@@ -286,7 +286,9 @@ def test_snapshot_and_date_selection_are_shared(config_file):
     raw["input"]["start"] = str(prices.index[10].date())
     raw["input"]["end"] = str(prices.index[-10].date())
     raw["regime"] = {"combine": "cap", "snapshot": "scale.json"}
-    (config_file.parent / "scale.json").write_text('{"position_scale": 0.7}')
+    (config_file.parent / "scale.json").write_text(
+        json.dumps({"position_scale": 0.7, "as_of": raw["input"]["end"]})
+    )
     save_config(config_file, raw)
     prepared = prepare_inputs(config_file)
     assert len(prepared.prices) == len(prices) - 19

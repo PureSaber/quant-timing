@@ -16,6 +16,7 @@ from quant_timing.constraints import (
 from quant_timing.macro_history import apply_macro_history
 from quant_timing.macro_policy import apply_macro, normalize_macro
 from quant_timing.overlay import DEFAULT_HEDGE, apply_futures_overlay, cash_returns_from_yield
+from quant_timing.position import apply_external_cap
 from quant_timing.position_models import build_position
 from quant_timing.style import style_internal_weights, style_sleeves
 from quant_timing.walkforward import iter_folds, score_folds
@@ -71,10 +72,18 @@ def run_study(
     )
     external, snapshot = _external_scales(config, regime_history, regime_snapshot)
     context = normalize_macro(macro)
-    position = build_position(prices[config["market"]], config["position"], external)
+    position = build_position(prices[config["market"]], config["position"])
+    if external is not None:
+        position = apply_external_cap(
+            position, external, max_age_days=config["regime"]["max_age_days"]
+        )
     position["position_scale"] = apply_macro_history(
         position["position_scale"], macro_history, config["macro"]
     )
+    # A fallback for missing macro inputs cannot expand the available budget.
+    position.loc[position.regime.eq("warmup"), "position_scale"] = 0.0
+    if external is not None:
+        position["position_scale"] = position.position_scale.clip(upper=position.external_scale)
     if config["valuation"] is not None:
         if peg is None:
             raise ValueError("valuation peg series was not loaded")
@@ -98,7 +107,13 @@ def run_study(
             max_daily_change=constraints["max_daily_change"],
             drawdown_line=constraints["drawdown_line"],
             drawdown_floor=float(constraints["drawdown_floor"]),
+            hard_cap=position.external_scale,
         )
+    # A snapshot only binds the final target. It cannot affect an earned return.
+    if snapshot is not None:
+        last = position.index[-1]
+        position.at[last, "external_scale"] = snapshot
+        position.at[last, "position_scale"] = min(snapshot, position.at[last, "position_scale"])
     weights, matched = assemble_weights(prices, position, style, internal, config["market"])
     valuation_prices = prices.copy()
     extra_returns = None
@@ -213,6 +228,10 @@ def validate_study_inputs(
     if missing:
         raise ValueError(f"price panel is missing {sorted(missing)}")
     _external_scales(config, regime_history, regime_snapshot)
+    if regime_snapshot is not None and (
+        isinstance(regime_snapshot, bool) or not 0 <= regime_snapshot <= 1
+    ):
+        raise ValueError("invalid snapshot scale")
     normalize_macro(macro)
     if config["valuation"] is not None and peg is None:
         raise ValueError("valuation peg series was not loaded")
@@ -282,7 +301,10 @@ def _latest(
         signals["block_reason"] = "warmup"
         return latest
     adjusted, policy = apply_macro(scale, macro, config["macro"])
+    if adjusted is not None and signals["external_scale"] is not None:
+        adjusted = min(adjusted, signals["external_scale"])
     if adjusted is not None and snapshot is not None:
+        signals["external_scale"] = snapshot
         adjusted = min(adjusted, snapshot)
         policy = f"{policy}+snapshot_cap"
     signals["macro_policy"] = policy
@@ -361,9 +383,9 @@ def _audit(
         stamp = candidates[min(len(candidates) - 1, int(len(candidates) * quantile))]
         partial = run_study(
             prices.loc[:stamp].copy(),
-            raw_config,
+            raw_config if regime_snapshot is None else {**raw_config, "regime": None},
             regime_history=regime_history,
-            regime_snapshot=regime_snapshot,
+            regime_snapshot=None,
             signal_panel=signal_panel,
             macro_history=macro_history,
             cash_yield=cash_yield,

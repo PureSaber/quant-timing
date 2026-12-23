@@ -61,7 +61,13 @@ def test_snapshot_cap_applies_to_the_latest_decision_only() -> None:
     raw["regime"] = {"combine": "cap", "snapshot": "snapshot.json"}
     plain = run_study(prices, timing_config(), audit=False)
     capped = run_study(prices, raw, regime_snapshot=0.25, audit=False)
-    assert capped.position["position_scale"].equals(plain.position["position_scale"])
+    assert (
+        capped.position["position_scale"]
+        .iloc[:-1]
+        .equals(plain.position["position_scale"].iloc[:-1])
+    )
+    assert capped.position.position_scale.iloc[-1] == capped.latest["position_scale"]
+    pd.testing.assert_series_equal(capped.realized.net_return, plain.realized.net_return)
     assert capped.latest["regime"] != "warmup"
     assert capped.latest["position_scale"] <= 0.25
     assert capped.latest["signals"]["macro_policy"].endswith("snapshot_cap")
