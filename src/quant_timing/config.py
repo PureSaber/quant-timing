@@ -382,7 +382,8 @@ def _resolve_regime(raw: object) -> dict[str, Any]:
         raise ValueError("regime.combine cap requires history or snapshot")
     if combine == "model" and (history or snapshot):
         raise ValueError("regime path is set but combine is model")
-    return {"combine": combine, "history": history, "snapshot": snapshot}
+    age = _nonnegative_int(raw.get("max_age_days", 0), "regime.max_age_days")
+    return {"combine": combine, "history": history, "snapshot": snapshot, "max_age_days": age}
 
 
 def _resolve_macro(raw: object) -> dict[str, Any]:

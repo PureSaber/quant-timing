@@ -57,7 +57,9 @@ def run_horse_race(
             realized = result.realized.dropna(subset=["nav"])
             drawdown = None
             if not realized.empty:
-                drawdown = float((realized["nav"] / realized["nav"].cummax() - 1.0).min())
+                drawdown = float(
+                    (realized["nav"] / realized["nav"].cummax().clip(lower=1.0) - 1.0).min()
+                )
             rows.append(
                 {
                     "book": book_name,

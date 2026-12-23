@@ -100,4 +100,4 @@ def _drawdown(series: pd.Series) -> float | None:
     if series.empty or series.isna().any():
         return None
     nav = (1.0 + series).cumprod()
-    return float((nav / nav.cummax() - 1.0).min())
+    return float((nav / nav.cummax().clip(lower=1.0) - 1.0).min())
