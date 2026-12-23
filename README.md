@@ -1,5 +1,7 @@
 # quant-timing
 
+[减仓与恢复仓位实验、归因和状态输入约定](docs/RECOVERY.md) · 运行 `python -m quant_timing.recovery --help`。
+
 统一实验对比通过`standard/metrics.json`的`backtest_stats`展示策略与基准的描述性全区间收益，并明确标注其不属于样本外验收指标。样本外结论继续使用测试折、`mean_excess_return`和`mean_matched_excess_return`；没有原始同口径指标的年化收益、Sharpe和回撤保持为空。`measurement_basis`记录实际区间和收益用途，不把全样本收益替换成独立前向证据。
 
 指数与风格组合的研究层。它做两件事：
@@ -128,8 +130,8 @@ python -m quant_timing compare --config configs/market_comparison.yaml --out stu
 
 外部 regime 有两种读法，不能同时用：
 
-- `regime.snapshot`：只封顶最新一次发布，不回放成历史。
-- `regime.history`：按决策日之前最近一次发布的系数封顶整条回测。
+- `regime.snapshot`：按 as_of 校验，只限制最新目标及发布，不改动已实现收益。
+- `regime.history`：按决策日可见且未过期的系数封顶，默认仅使用同日记录。
 
 宏观序列不完整时必须声明 `baseline` 或 `hold_previous`。上下文完整但没有显式规则时，不改变仓位。
 

@@ -12,12 +12,14 @@ def constrain_scale(
     max_daily_change: float | None,
     drawdown_line: float | None,
     drawdown_floor: float,
+    hard_cap: pd.Series | None = None,
 ) -> pd.Series:
     """Limit day-to-day changes, then let a drawdown line cut exposure immediately.
 
     The first finite scale is the initial allocation and is not slowed down. The net asset
     value used for the line only includes returns already realized before the decision.
     """
+    limits = None if hard_cap is None else hard_cap.reindex(scale.index).to_numpy(dtype=float)
     values = scale.astype(float).to_numpy()
     equity = equity_return.reindex(scale.index).to_numpy(dtype=float)
     cash = cash_return.reindex(scale.index).fillna(0.0).to_numpy(dtype=float)
@@ -32,6 +34,9 @@ def constrain_scale(
             proposed = previous + min(max(proposed - previous, -step), step)
         if drawdown_line is not None and peak > 0 and nav / peak - 1.0 <= -float(drawdown_line):
             proposed = min(proposed, float(drawdown_floor))
+        # Apply before updating previous, NAV and the drawdown line.
+        if limits is not None and np.isfinite(limits[loc]):
+            proposed = min(proposed, limits[loc])
         out[loc] = proposed
         if np.isfinite(raw):
             previous = proposed
