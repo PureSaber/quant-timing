@@ -69,7 +69,7 @@ python -m quant_timing preflight --config configs/combined.yaml
 
 | 文件 | 用途 |
 | --- | --- |
-| `position_scale.json` | 最新总仓位。只有审计通过、并且至少有一折打出了收益时才写出。`quant-paper-sim` 现有读取逻辑只使用其中的 `position_scale`。 |
+| `position_scale.json` | 最新仓位系数和信号日期 `as_of`。当 `decision.json` 中的 `action` 为 `use` 时写出。 |
 | `portfolio_overlay.yaml` | 把同一个系数抄到已有的 `quant-portfolio` 策略条目上。 |
 | `style_weights.csv` | 每期的风格权重和现金。 |
 | `position_history.csv` | 模型仓位、封顶后的仓位和特征。 |
@@ -115,7 +115,8 @@ flowchart LR
   scale --> portfolio[quant-portfolio 配置项]
 ```
 
-下游接入时不改它们的接口。模拟配置继续指向一个含 `position_scale` 的 JSON。组合配置继续在策略条目上填写 `position_scale`。
+- **模拟盘**　在 `quant-paper-sim` 中将 `regime.path` 指向 `position_scale.json`。模拟盘读取 `position_scale`，按模拟信号日期校验 `as_of` 和数据时效。默认要求观测日与信号日一致。
+- **策略组合**　将 `portfolio_overlay.yaml` 中的 `position_scale` 填入 `quant-portfolio` 对应的策略条目。
 
 仓位模型可以是原来的三档规则，也可以是波动率目标、时间序列动量或均线趋势。风格可以按动量、估值差、盈利修正或拥挤度倾斜，并限制相对等权的偏离。现金可以用收益率或债券价格的涨跌，股票预算也可以用股指期货调到目标 beta。单日调仓幅度和回撤线在决策前生效。冲击成本和固定费用一起扣在下一根 K 线上。
 
@@ -128,13 +129,19 @@ python -m quant_timing compare --config configs/market_comparison.yaml --out stu
 
 账本修复后的十二组公开对照见[2026-10-01回归重放](studies/market_comparison/2026-10-01-regression/README.md)，原表保留为历史结果。所有模型统一从2019-03-08开始，使用同一份截至2026-09-28的既有快照；这次重放不是新增样本外证据。期货序列可由已提交的单合约收盘价和独立交易日历离线重建，上市前及数据覆盖前不会生成价格。公开成交量只用于行业相对权重，不推算人民币容量；容量及参与率保持空值。完整数据口径见`data/public/SOURCE.md`。这些固定参数下的研究结果不构成收益承诺。
 
-外部 regime 有两种读法，不能同时用：
+### 外部仓位上限
 
-- `regime.snapshot`：按 as_of 校验，只限制最新目标及发布，不改动已实现收益。
-- `regime.history`：按决策日可见且未过期的系数封顶，默认仅使用同日记录。
+接入 `quant-regime` 时，将 `regime.combine` 设为 `cap`。模型仓位与外部上限取较小值。按用途选择一个文件。
+
+- **最新目标**　`regime.snapshot` 指向含 `as_of` 和 `position_scale` 的 JSON。以价格序列的最后一天校验快照日期，上限只作用于最新目标仓位。
+- **历史回测**　`regime.history` 指向含 `date` 和 `position_scale` 的 CSV。日期须唯一，预热结束后的每个决策日都要有可用上限。可在 `position_history.csv` 中对照模型仓位 `model_scale`、外部上限 `external_scale` 和最终系数 `position_scale`。
+
+`regime.max_age_days` 指定观测值的最长有效天数，默认为 `0`，即只使用决策日当天的观测。
+
+### 宏观输入
 
 宏观序列不完整时必须声明 `baseline` 或 `hold_previous`。上下文完整但没有显式规则时，不改变仓位。
 
-## 边界
+## 跨仓配置
 
-固定规则的对照结果不是收益承诺。仓库不修改 `quant-regime`、`quant-portfolio` 或 `quant-paper-sim`。
+择时研究读取 `quant-regime` 的状态文件，结果写入本次运行目录。模拟盘和策略组合分别在各自的配置中引用这些结果。
