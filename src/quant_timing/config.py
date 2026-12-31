@@ -120,8 +120,8 @@ def _resolve_position(raw: object) -> dict[str, Any]:
     if not isinstance(raw, dict):
         raise ValueError("position rules are required")
     model = raw.get("model", "rules")
-    if model not in {"rules", "vol_target", "tsmom", "moving_average"}:
-        raise ValueError("position.model must be rules, vol_target, tsmom, or moving_average")
+    if model not in {"rules", "vol_target", "ewma_vol_target", "tsmom", "moving_average"}:
+        raise ValueError("position.model must be rules, vol_target, ewma_vol_target, tsmom, or moving_average")
     if model == "rules":
         return {
             "model": model,
@@ -144,12 +144,16 @@ def _resolve_position(raw: object) -> dict[str, Any]:
     if floor > cap:
         raise ValueError("position.floor cannot exceed position.cap")
     resolved = {"model": model, "floor": floor, "cap": cap}
-    if model == "vol_target":
+    if model in {"vol_target", "ewma_vol_target"}:
         target = _finite_number(raw.get("target_vol"), "position.target_vol")
         if target <= 0:
             raise ValueError("position.target_vol must be positive")
         resolved["target_vol"] = target
-        resolved["vol_window"] = _positive_int(raw.get("vol_window"), "position.vol_window")
+        if model == "vol_target":
+            resolved["vol_window"] = _positive_int(raw.get("vol_window"), "position.vol_window")
+        else:
+            for key, default in (("half_life", 20), ("min_periods", 50), ("annual_days", 242)):
+                resolved[key] = _positive_int(raw.get(key, default), f"position.{key}")
     elif model == "tsmom":
         resolved["return_window"] = _positive_int(
             raw.get("return_window"), "position.return_window"

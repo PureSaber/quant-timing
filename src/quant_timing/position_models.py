@@ -18,6 +18,9 @@ def build_position(
         history = position_history(close, rules)
     elif model == "vol_target":
         history = _vol_target(close, rules)
+    elif model == "ewma_vol_target":
+        returns = close.sort_index().astype(float).pct_change(fill_method=None)
+        history = ewma_vol_target(returns, rules)
     elif model == "tsmom":
         history = _binary_scale(
             close.pct_change(int(rules["return_window"])),
@@ -45,6 +48,27 @@ def _vol_target(close: pd.Series, rules: dict) -> pd.DataFrame:
     finite = realized.gt(0)
     raw.loc[finite] = (target / realized.loc[finite]).clip(floor, cap)
     return _frame(close.index, raw, "vol_target", realized_vol=realized)
+
+
+def ewma_vol_target(returns: pd.Series, rules: dict) -> pd.DataFrame:
+    """Estimate risk from squared daily returns through each close.
+
+    The scale is for a later execution. Use raw returns for a composite sleeve
+    so constructing a synthetic price does not discard its first observation.
+    """
+    r = returns.sort_index().astype(float)
+    variance = r.pow(2).ewm(
+        halflife=rules.get("half_life", 20),
+        min_periods=rules.get("min_periods", 50),
+        adjust=False,
+    ).mean()
+    vol = variance.pow(0.5) * math.sqrt(rules.get("annual_days", 242))
+    # A missing close or a zero estimate cannot supply a usable risk budget.
+    vol = vol.where(r.notna() & np.isfinite(vol) & vol.gt(0))
+    scale = (float(rules["target_vol"]) / vol).clip(
+        lower=rules.get("floor", 0.0), upper=rules.get("cap", 1.0)
+    )
+    return _frame(r.index, scale, "ewma_vol_target", realized_vol=vol)
 
 
 def _binary_scale(signal: pd.Series, rules: dict, *, positive_regime: str) -> pd.DataFrame:
